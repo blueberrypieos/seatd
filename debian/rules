@@ -1,0 +1,31 @@
+#!/usr/bin/make -f
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 The Blueberry Pie OS Authors
+
+ifneq ($(shell pwd -P | LC_ALL=C awk '!/^[A-Za-z0-9\/._+~-]+$$/ { bad = 1 } END { print ((bad || NR != 1) ? "bad" : "ok") }'),ok)
+$(error debian/rules: the path of the tree may have only letters, digits and /._+~-: $(CURDIR))
+endif
+ifneq ($(CURDIR),$(shell pwd -P))
+$(error debian/rules: make does not see the path of the tree as the shell does)
+endif
+ifneq ($(shell test -L debian -o -L debian/build -o -L debian/files.new && echo link; \
+	test -d debian/build && find debian/build -mindepth 1 -maxdepth 1 -type l; \
+	test -d debian/build/pie && find debian/build/pie -mindepth 1 -type l \( -xtype d -o \
+		\( ! -path debian/build/pie/bin/install_name_tool ! -path debian/build/pie/bin/otool \) \)),)
+$(error debian/rules: debian, debian/build or something rules.mk writes in it is a symlink)
+endif
+
+include /usr/share/pietoolchain/rules.mk
+
+$(OBJ)/.configured:
+	mkdir -p $(OBJ)
+	meson setup $(OBJ) $(SRCROOT) --cross-file $(MESON_CROSS) \
+		--prefix=/usr --buildtype=minsize -Dlibseat-logind=disabled \
+		-Dlibseat-seatd=disabled -Dserver=disabled
+	touch $@
+
+install: $(OBJ)/.configured
+	meson compile -C $(OBJ) -j$(JOBS)
+	meson install -C $(OBJ) --no-rebuild --destdir $(ROOT)
+
+.PHONY: install

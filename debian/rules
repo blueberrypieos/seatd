@@ -20,8 +20,9 @@ include /usr/share/pietoolchain/rules.mk
 $(OBJ)/.configured:
 	mkdir -p $(OBJ)
 	meson setup $(OBJ) $(SRCROOT) --cross-file $(MESON_CROSS) \
-		--prefix=/usr --buildtype=minsize -Dlibseat-logind=disabled \
-		-Dlibseat-seatd=disabled -Dserver=disabled
+		--prefix=/usr --bindir=sbin --buildtype=minsize \
+		-Dlibseat-logind=disabled -Dlibseat-builtin=disabled \
+		-Dlibseat-seatd=enabled -Dserver=enabled -Dman-pages=enabled
 	touch $@
 
 install: $(OBJ)/.configured

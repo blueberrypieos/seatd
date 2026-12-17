@@ -3,7 +3,8 @@ Section: community/libs
 Priority: optional
 Maintainer: Maxwell <maxwell@blueberrypieos.com>
 Build-Depends: pietoolchain-host (>= 0.3.3), pietoolchain-sdk (>= 0.3.1),
- meson (>= 0.60.0), ninja-build:native
+ blueberry-pie-os-kernel-dev (>= 12377.121.6+pie16),
+ meson (>= 0.60.0), ninja-build:native, scdoc:native (>= 1.9.7)
 Standards-Version: 4.7.4
 Homepage: https://git.sr.ht/~kennylevinsen/seatd
 Vcs-Git: https://github.com/blueberrypieos/seatd.git -b blueberry-pie-os/latest
@@ -14,9 +15,7 @@ Package: libseat
 Architecture: darwin-arm64
 Depends: libsystem (>= 1356-3)
 Description: seat management library
- libseat gives a compositor its seat and opens its input and display
- devices. This build has the noop backend only: the caller opens the
- devices with its own permissions.
+ libseat lets a compositor open input devices through seatd.
 
 Package: libseat-dev
 Section: community/libdevel
@@ -24,3 +23,12 @@ Architecture: darwin-arm64
 Depends: libseat (= ${binary:Version})
 Description: seat management library: development files
  Header and pkg-config metadata for building against libseat.
+
+Package: seatd
+Section: community/admin
+Architecture: darwin-arm64
+Depends: libsystem (>= 1356-3)
+Description: input device manager for a compositor
+ seatd grants one client access to evdev devices on seat0.
+ It revokes access when the client closes a device, is disabled
+ or disconnects.

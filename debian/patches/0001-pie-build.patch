@@ -1,26 +1,25 @@
-Description: Use the noop backend by default in libseat on PIE
- libseat selects noop by default when it is the only backend built.
+Description: Build libseat with the seatd backend on PIE
  The build defines _DARWIN_C_SOURCE alongside _XOPEN_SOURCE to expose
  the BSD socket interfaces.
- On PIE, fcntl sets close-on-exec on both ends of the noop socket pair
- and on file descriptors received through recvmsg.
- If fcntl fails, libseat closes both sockets or all descriptors in the
- received message and preserves errno. The first dispatch returns 1
- immediately after the enable_seat callback.
+ On PIE, fcntl sets close-on-exec on file descriptors received through
+ recvmsg. If fcntl fails, libseat closes all descriptors in the received
+ message and preserves errno.
+ libseat builds only the seatd backend on PIE.
  The build makes librt optional on PIE and exports functions matching
  libseat_*. Only native builds include the tests.
 Author: The Blueberry Pie OS Authors
 Forwarded: not-needed
-Last-Update: 2026-12-12
+Last-Update: 2026-12-17
 ---
 --- a/meson.build
 +++ b/meson.build
-@@ -1,3 +1,4 @@
+@@ -1,3 +1,5 @@
 +# Modified 2026-12-12: enable BSD socket interfaces, make librt optional, export libseat_* on PIE and limit tests to native builds (MIT licence).
++# Modified 2026-12-15: build libseat with the seatd backend only on PIE (MIT licence).
  project(
  	'seatd',
  	'c',
-@@ -31,6 +32,7 @@
+@@ -31,6 +33,7 @@ add_project_arguments(
  		'-D_XOPEN_SOURCE=700',
  		'-D__BSD_VISIBLE',
  		'-D_NETBSD_SOURCE',
@@ -28,7 +27,7 @@ Last-Update: 2026-12-12
  		'-DSEATD_VERSION="@0@"'.format(meson.project_version()),
  		'-DSEATD_DEFAULTPATH="@0@"'.format(defaultpath),
  		'-DSEATD_INSTALLPATH="@0@"'.format(seatdpath),
-@@ -159,7 +161,7 @@
+@@ -159,7 +162,7 @@ if get_option('libseat-logind') != 'disa
  endif
  
  # needed for cross-compilation
@@ -37,7 +36,7 @@ Last-Update: 2026-12-12
  private_deps += realtime
  
  if with_builtin
-@@ -177,6 +179,11 @@
+@@ -177,15 +180,24 @@ private_lib = static_library(
  
  symbols_file = 'libseat/libseat.syms'
  symbols_flag = '-Wl,--version-script,@0@/@1@'.format(meson.current_source_dir(), symbols_file)
@@ -46,10 +45,16 @@ Last-Update: 2026-12-12
 +	symbols_flag = '-Wl,-exported_symbol,_libseat_*'
 +	symbols_depends = []
 +endif
++libseat_files = [ 'libseat/libseat.c' ]
++if host_machine.system() != 'darwin'
++	libseat_files += 'libseat/backend/noop.c'
++endif
  lib = library(
  	'seat', # This results in the library being called 'libseat'
- 	[ 'libseat/libseat.c', 'libseat/backend/noop.c' ],
-@@ -185,7 +192,7 @@
+-	[ 'libseat/libseat.c', 'libseat/backend/noop.c' ],
++	libseat_files,
+ 	soversion: '@0@'.format(libseat_soversion),
+ 	link_with: private_lib,
  	include_directories: [include_directories('.', 'include')],
  	install: true,
  	link_args: symbols_flag,
@@ -58,7 +63,7 @@ Last-Update: 2026-12-12
  	c_args: libseat_c_args,
  )
  
-@@ -248,12 +255,14 @@
+@@ -248,12 +260,14 @@ tests = {
  	'poller': ['common/linked_list.c', 'seatd/poller.c'],
  }
  
@@ -99,7 +104,7 @@ Last-Update: 2026-12-12
  static inline uint32_t connection_buffer_mask(const uint32_t idx) {
  	return idx & (CONNECTION_BUFFER_SIZE - 1);
  }
-@@ -148,6 +155,42 @@
+@@ -148,6 +155,42 @@ static void build_cmsg(struct connection
  	*clen = cmsg->cmsg_len;
  }
  
@@ -142,7 +147,7 @@ Last-Update: 2026-12-12
  static int decode_cmsg(struct connection_buffer *buffer, struct msghdr *msg) {
  	bool overflow = false;
  	struct cmsghdr *cmsg;
-@@ -204,6 +247,11 @@
+@@ -204,6 +247,11 @@ int connection_read(struct connection *c
  			return -1;
  	} while (len == -1);
  
@@ -157,24 +162,35 @@ Last-Update: 2026-12-12
 --- a/libseat/libseat.c
 +++ b/libseat/libseat.c
 @@ -1,3 +1,4 @@
-+/* Modified 2026-12-12: select noop by default when it is the sole backend on PIE (MIT licence). */
++/* Modified 2026-12-15: build only the seatd backend on PIE (MIT licence). */
  #include <assert.h>
  #include <errno.h>
  #include <stdarg.h>
-@@ -30,7 +31,7 @@
+@@ -13,7 +14,9 @@
+ extern const struct seat_impl seatd_impl;
+ extern const struct seat_impl logind_impl;
+ extern const struct seat_impl builtin_impl;
++#ifndef __APPLE__
+ extern const struct seat_impl noop_impl;
++#endif
+ 
+ static const struct named_backend impls[] = {
+ #ifdef SEATD_ENABLED
+@@ -25,7 +28,9 @@ static const struct named_backend impls[
+ #ifdef BUILTIN_ENABLED
+ 	{"builtin", &builtin_impl},
+ #endif
++#ifndef __APPLE__
+ 	{"noop", &noop_impl},
++#endif
+ 
  	{NULL, NULL},
  };
- 
--#if !defined(SEATD_ENABLED) && !defined(LOGIND_ENABLED) && !defined(BUILTIN_ENABLED)
-+#if !defined(SEATD_ENABLED) && !defined(LOGIND_ENABLED) && !defined(BUILTIN_ENABLED) && !defined(__APPLE__)
- #error At least one backend must be enabled
- #endif
- 
-@@ -65,9 +66,11 @@
+@@ -65,9 +70,11 @@ struct libseat *libseat_open_seat(const
  
  	struct libseat *backend = NULL;
  	for (const struct named_backend *iter = impls; iter->backend != NULL; iter++) {
-+#if defined(SEATD_ENABLED) || defined(LOGIND_ENABLED) || defined(BUILTIN_ENABLED)
++#ifndef __APPLE__
  		if (iter->backend == &noop_impl) {
  			continue;
  		}
@@ -182,46 +198,3 @@ Last-Update: 2026-12-12
  		backend = iter->backend->open_seat(listener, data);
  		if (backend != NULL) {
  			log_infof("Seat opened with backend '%s'", iter->name);
---- a/libseat/backend/noop.c
-+++ b/libseat/backend/noop.c
-@@ -1,3 +1,4 @@
-+/* Modified 2026-12-12: set close-on-exec with fcntl, close the socket pair on failure and return 1 after the initial enable callback (MIT licence). */
- #include <assert.h>
- #include <errno.h>
- #include <fcntl.h>
-@@ -86,6 +87,7 @@
- 	if (backend->initial_setup) {
- 		backend->initial_setup = false;
- 		backend->seat_listener->enable_seat(&backend->base, backend->seat_listener_data);
-+		return 1;
- 	}
- 
- 	struct pollfd fd = {
-@@ -109,11 +111,27 @@
- 		return NULL;
- 	}
- 
-+#ifdef SOCK_CLOEXEC
- 	if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, backend->sockets) != 0) {
-+#else
-+	if (socketpair(AF_UNIX, SOCK_STREAM, 0, backend->sockets) != 0) {
-+#endif
- 		log_errorf("socketpair() failed: %s", strerror(errno));
- 		free(backend);
- 		return NULL;
- 	}
-+#ifndef SOCK_CLOEXEC
-+	for (int idx = 0; idx < 2; idx++) {
-+		if (fcntl(backend->sockets[idx], F_SETFD, FD_CLOEXEC) == -1) {
-+			int saved_errno = errno;
-+			destroy(backend);
-+			log_errorf("fcntl(sockets[%d], F_SETFD) failed: %s", idx,
-+			           strerror(saved_errno));
-+			errno = saved_errno;
-+			return NULL;
-+		}
-+	}
-+#endif
- 
- 	backend->initial_setup = true;
- 	backend->seat_listener = listener;

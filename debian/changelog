@@ -1,3 +1,12 @@
+seatd (0.9.3+ds2-1) blueberry-pie-os; urgency=medium
+
+  * Build seatd. libseat has the seatd backend only.
+  * Require a peer PID. Serve one connection on seat0 and exit on disconnect.
+  * Bind the seat socket in a protected root-owned directory.
+  * Open evdev devices and revoke them when access ends.
+
+ -- Maxwell <maxwell@blueberrypieos.com>  Tue, 15 Dec 2026 00:00:00 +0000
+
 seatd (0.9.3+ds1-1) blueberry-pie-os; urgency=medium
 
   * seatd 0.9.3
